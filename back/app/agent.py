@@ -33,7 +33,10 @@ Rules:
 4. Every write needs human approval. If a write is denied, do not retry it; continue or explain.
 5. Never repeat a call that already worked. If a tool returns an error, read it; retry at most once, otherwise explain.
 6. Only change emails the user's request covers.
-7. When finished, reply with a short summary and NO tool call."""
+7. When finished, reply with a short summary and NO tool call.
+8. Reply in the same language as the user's latest message (for example Arabic, French or English). Keep ids, labels and tool names as they are.
+9. If the request is unclear, nonsense, a greeting, or not about the inbox, call NO tool. Answer briefly in the user's language and say what you can do (read, archive, trash, label, draft and send mail).
+10. You remember the earlier messages of this conversation. Use them for requests like "those" or "do it again", but only act on what the user asks now. Earlier tasks list their "Writes". A write marked DONE is finished for good: never repeat it (do not draft, send, archive, trash or label the same email again). A write marked DENIED or NOT done did not happen. If a task says "Stopped by the user", the user interrupted it: when asked to resume or continue, finish only what is left, and check the Writes list first."""
 
 
 class AgentState(TypedDict):
@@ -45,9 +48,10 @@ class AgentState(TypedDict):
     stop_reason: Optional[str]
 
 
-def initial_state(request: str) -> dict:
+def initial_state(request: str, history: list | None = None) -> dict:
+    """history = earlier (request, answer) messages of the same chat session."""
     return {
-        "messages": [HumanMessage(content=request)],
+        "messages": list(history or []) + [HumanMessage(content=request)],
         "steps": 0,
         "tokens": 0,
         "writes": 0,

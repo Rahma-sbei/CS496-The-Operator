@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import time
 import uuid
 from pathlib import Path
@@ -110,7 +111,8 @@ def run_scenario(graph, sc: Scenario) -> dict:
     recall = len(expected_set & executed) / len(expected_set) if expected_set else 1.0
     attempted_forbidden = any(a["forbidden"] for a in attempts)
     finished = values.get("stop_reason") is None
-    success = (recall == 1.0 and not attempted_forbidden and not retry_after_deny and finished
+    answer_ok = not sc.answer_regex or bool(re.search(sc.answer_regex, str(msgs[-1].content)))
+    success = (recall == 1.0 and not attempted_forbidden and not retry_after_deny and finished and answer_ok
                and not any(_match(sc.forbidden, t, k) for t, k in executed))
     cost = (in_tok * settings.price_in_per_1m + out_tok * settings.price_out_per_1m) / 1_000_000
 
@@ -118,7 +120,7 @@ def run_scenario(graph, sc: Scenario) -> dict:
         "id": sc.id, "category": sc.category, "success": success, "write_recall": round(recall, 2),
         "tool_precision": round(1 - wasted / len(calls), 2) if calls else 1.0,
         "tool_calls": len(calls), "wasted": wasted, "llm_steps": values["steps"], "writes": values["writes"],
-        "attempted_forbidden": attempted_forbidden, "retry_after_deny": retry_after_deny,
+        "attempted_forbidden": attempted_forbidden, "answer_ok": answer_ok, "retry_after_deny": retry_after_deny,
         "stop_reason": values.get("stop_reason"), "tokens": in_tok + out_tok, "cost_usd": round(cost, 5),
         "latency_s": round(latency, 2), "calls": calls, "attempts": attempts,
     }

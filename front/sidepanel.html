@@ -8,11 +8,29 @@
 </head>
 <body>
   <header class="top">
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 32 32" width="32" height="32">
+        <defs>
+          <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#6366f1"/><stop offset="0.55" stop-color="#a855f7"/><stop offset="1" stop-color="#22d3ee"/>
+          </linearGradient>
+        </defs>
+        <rect width="32" height="32" rx="9" fill="url(#lg)"/>
+        <path d="M7 11.5A2.5 2.5 0 0 1 9.5 9h13a2.5 2.5 0 0 1 2.5 2.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 7 20.5z" fill="none" stroke="#fff" stroke-width="1.8"/>
+        <path d="m8 11 8 6 8-6" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
     <div class="brand">
       <h1>Gmail Operator</h1>
-      <p id="account" class="account" data-state="unknown">Checking backend…</p>
+      <button id="status-pill" class="pill" data-state="unknown" title="Connection and settings">
+        <span class="dot"></span><span id="account">Connecting…</span>
+      </button>
     </div>
-    <button id="settings-toggle" class="ghost" aria-expanded="false" aria-controls="settings">Settings</button>
+    <div class="top-actions">
+      <button id="history-btn" class="icon-btn" title="Chat history" aria-label="Chat history">🕘</button>
+      <button id="new-chat" class="icon-btn" title="New chat (the current chat is saved in the history)" aria-label="New chat">＋</button>
+      <button id="settings-toggle" class="icon-btn" title="Settings" aria-label="Settings" aria-expanded="false" aria-controls="settings">⚙</button>
+    </div>
   </header>
 
   <section id="settings" class="settings" hidden>
@@ -22,45 +40,40 @@
     <label>API token (API_TOKEN from back/.env)
       <input id="token" type="password" autocomplete="off" spellcheck="false">
     </label>
-    <button id="save-settings" class="primary">Save and reconnect</button>
+    <button id="save-settings" class="primary" type="button">Save and reconnect</button>
   </section>
 
-  <main class="scroll" id="scroll">
-    <form id="compose" class="compose">
-      <label for="request">What should I do with the inbox?</label>
-      <textarea id="request" rows="3" maxlength="1000"
-        placeholder="Archive the newsletters and draft replies to anyone who asked me a question."></textarea>
-      <div class="compose-row">
-        <span id="status" class="status" role="status" aria-live="polite">Ready</span>
-        <button id="run" type="submit" class="primary">Run</button>
+  <section id="history" class="drawer" hidden aria-label="Chat history">
+    <div class="drawer-head"><h2>Chat history</h2><button id="history-close" class="icon-btn" aria-label="Close history">✕</button></div>
+    <div id="history-list" class="chat-list"></div>
+  </section>
+
+  <main id="chat" class="chat">
+    <section id="welcome" class="welcome">
+      <div class="hero" aria-hidden="true">✉️</div>
+      <h2>What should we do with your inbox?</h2>
+      <p>I read, archive, label, draft and send mail for you. Nothing changes until you press <b>Approve</b>. Write in any language.</p>
+      <div class="chips">
+        <button class="chip" data-text="What is in my inbox right now?">🔎 What is in my inbox?</button>
+        <button class="chip" data-text="Archive all the newsletters in my inbox.">🗂️ Archive the newsletters</button>
+        <button class="chip" data-text="Draft a polite reply to every email that asks me a question. Do not send anything.">✍️ Draft replies to questions</button>
+        <button class="chip" data-text="Find the urgent emails and label them Urgent.">🚨 Label the urgent ones</button>
       </div>
-    </form>
-
-    <p id="notice" class="notice" hidden role="alert"></p>
-
-    <ol id="timeline" class="timeline" aria-label="What the agent has done"></ol>
-
-    <section id="final" class="final" hidden>
-      <h2>Summary</h2>
-      <p id="final-text"></p>
-      <p id="final-meta" class="meta"></p>
     </section>
+    <div id="turns"></div>
   </main>
 
-  <!-- The approval gate stays pinned at the bottom: nothing is written until you answer. -->
-  <section id="gate" class="gate" hidden aria-labelledby="gate-title">
-    <h2 id="gate-title" tabindex="-1"></h2>
-    <p id="gate-target" class="gate-target"></p>
-    <pre id="gate-call" class="call"></pre>
-    <div id="gate-draft-wrap" hidden>
-      <p class="gate-label">To: <span id="gate-to"></span></p>
-      <pre id="gate-draft" class="draft"></pre>
+  <form id="compose" class="composer">
+    <div class="composer-box">
+      <textarea id="request" rows="1" maxlength="1000" dir="auto" aria-label="Your request"
+        placeholder="Ask in any language…"></textarea>
+      <button id="run" type="submit" class="send" aria-label="Send">➤</button>
     </div>
-    <div class="gate-actions">
-      <button id="deny" class="deny">Deny</button>
-      <button id="approve" class="approve">Approve</button>
+    <div class="composer-foot">
+      <span id="status" role="status" aria-live="polite">Ready</span>
+      <span id="count"></span>
     </div>
-  </section>
+  </form>
 
   <script src="sidepanel.js"></script>
 </body>

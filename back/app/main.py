@@ -38,8 +38,15 @@ def require_token(x_operator_token: str = Header(default="")) -> None:
         raise HTTPException(status_code=401, detail="Missing or wrong API token. Set it in the extension settings.")
 
 
+class Exchange(BaseModel):
+    request: str = Field(..., max_length=1000)
+    final: str = Field(..., max_length=6000)
+
+
 class RunRequest(BaseModel):
-    request: str = Field(..., min_length=3, max_length=1000)
+    request: str = Field(..., min_length=1, max_length=1000)
+    session_id: str | None = Field(None, max_length=64, pattern=r"^[\w-]+$")  # one per open chat
+    history: list[Exchange] = Field(default_factory=list, max_length=10)  # earlier exchanges kept by the panel
 
 
 class Decision(BaseModel):
@@ -60,13 +67,25 @@ def health():
 
 @app.post("/runs", dependencies=[Depends(require_token)])
 def start_run(body: RunRequest):
-    return app.state.runs.start(body.request.strip()).to_dict()
+    request = body.request.strip()
+    if not request:
+        raise HTTPException(status_code=400, detail="Write a request first.")
+    history = [e.model_dump() for e in body.history]
+    return app.state.runs.start(request, body.session_id, history).to_dict()
 
 
 @app.get("/runs/{run_id}", dependencies=[Depends(require_token)])
 def get_run(run_id: str):
     try:
         return app.state.runs.get(run_id).to_dict()
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Unknown run.")
+
+
+@app.post("/runs/{run_id}/stop", dependencies=[Depends(require_token)])
+def stop_run(run_id: str):
+    try:
+        return app.state.runs.stop(run_id).to_dict()
     except KeyError:
         raise HTTPException(status_code=404, detail="Unknown run.")
 
