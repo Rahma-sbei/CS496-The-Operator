@@ -179,6 +179,51 @@ function writesDone(trace) {
   }).join("; ").slice(0, 1500);
 }
 
+// ---------- friendly step results (what the user sees under each step) ----------
+// The tools return text meant for the model (wrapped in <untrusted_email> tags, key=value fields,
+// message ids). People get a clean one-line summary; clicking the row shows the readable detail.
+
+function stripWrapper(text) {
+  return String(text)
+    .replace(/<\/?untrusted_email>/g, "")
+    .replace(/^\(External data\..*\)\s*$/m, "")
+    .trim();
+}
+
+function senderName(from) {
+  const f = String(from || "").trim();
+  const name = f.replace(/<[^>]*>/, "").replace(/^["']|["']$/g, "").trim();
+  return name || f.replace(/[<>]/g, "");
+}
+
+function friendlyResult(tool, raw) {
+  const text = stripWrapper(raw);
+  if (tool === "list_emails") {
+    const rows = [];
+    for (const line of text.split("\n")) {
+      const m = line.match(/^id=\S+ \| from=(.*?) \| subject=(.*?) \| date=/);
+      if (m) rows.push(`${senderName(m[1])}: ${m[2]}`);
+    }
+    if (rows.length) return { summary: `${plural(rows.length, "email")} found`, detail: rows.join("\n") };
+    if (/^No emails/.test(text)) return { summary: "No emails found", detail: "" };
+  }
+  if (tool === "read_email") {
+    const m = text.match(/^from=(.*)\nto=(.*)\nsubject=(.*)\ndate=(.*)\n\n([\s\S]*)$/);
+    if (m) {
+      const body = m[5].trim().replace(/\n{3,}/g, "\n\n");
+      return {
+        summary: `${senderName(m[1])}: ${m[3]}`,
+        detail: `From ${m[1]}\n${m[4]}\n\n${body.length > 600 ? body.slice(0, 600) + "…" : body}`,
+      };
+    }
+  }
+  // writes and errors: a plain sentence, without Gmail ids
+  const clean = text
+    .replace(/\b([Ee]mail) [0-9a-f]{8,32}\b/g, "$1")
+    .replace(/\s*\(id [0-9a-f]{8,32}\)/g, "");
+  return { summary: clean, detail: "" };
+}
+
 function renderSteps(turn, trace, pending) {
   const steps = [];
   for (const t of trace) {
@@ -201,13 +246,22 @@ function renderSteps(turn, trace, pending) {
     line.append(h("span", "s-title", info.text), h("span", "s-detail", stepDetail(s.call)));
     body.append(line);
     if (s.result) {
-      const res = h("div", "s-result" + (turn.open.has(i) ? " open" : ""), s.result.text);
+      const fr = friendlyResult(s.call.tool, s.result.text);
+      const isOpen = turn.open.has(i) && !!fr.detail;
+      const res = h("div", "s-result" + (isOpen ? " open" : ""), isOpen ? `${fr.summary}\n${fr.detail}` : fr.summary);
       res.dir = "auto";
-      res.title = "Click to expand";
-      res.addEventListener("click", () => {
-        turn.open.has(i) ? turn.open.delete(i) : turn.open.add(i);
-        res.classList.toggle("open");
-      });
+      if (isOpen) res.style.whiteSpace = "pre-line";
+      if (fr.detail) {
+        res.classList.add("expandable");
+        res.title = "Click to expand";
+        res.addEventListener("click", () => {
+          const nowOpen = !turn.open.has(i);
+          if (nowOpen) turn.open.add(i); else turn.open.delete(i);
+          res.classList.toggle("open", nowOpen);
+          res.style.whiteSpace = nowOpen ? "pre-line" : "";
+          res.textContent = nowOpen ? `${fr.summary}\n${fr.detail}` : fr.summary;
+        });
+      }
       body.append(res);
     }
     const mark = { ok: "✓", error: "!", denied: "✕", wait: "…", run: "" }[state];
@@ -594,6 +648,9 @@ el.historyBtn.addEventListener("click", () => toggleDrawer(el.drawer.hidden));
 el.drawerClose.addEventListener("click", () => toggleDrawer(false));
 
 // ---------- markdown (safe: builds DOM nodes, never innerHTML) ----------
+// Handles: headings, paragraphs, **bold**, *italic*, `code`, bullet and numbered lists (nested),
+// tables, fenced code, quotes and rules. Links are deliberately NOT made clickable: this text is
+// written by the model, which may have been steered by an attacker's email.
 
 function inlineMd(parent, text) {
   const re = /(\*\*[^*\n]+\*\*|`[^`\n]+`|\*[^*\s][^*\n]*\*)/g;
@@ -609,37 +666,145 @@ function inlineMd(parent, text) {
   if (last < text.length) parent.append(text.slice(last));
 }
 
+const TABLE_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+
+function splitRow(line) {
+  let s = line.trim();
+  if (s.startsWith("|")) s = s.slice(1);
+  if (s.endsWith("|") && !s.endsWith("\\|")) s = s.slice(0, -1);
+  return s.split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
+}
+
+function buildTable(box, head, rows) {
+  // 4+ columns do not fit a side panel: the CSS turns each row into a labelled card ("stack").
+  const wrap = h("div", "md-table-wrap");
+  const table = h("table", "md-table" + (head.length >= 4 ? " stack" : ""));
+  const thead = h("thead");
+  const trh = h("tr");
+  head.forEach((c) => {
+    const th = h("th");
+    th.dir = "auto";
+    inlineMd(th, c);
+    trh.append(th);
+  });
+  thead.append(trh);
+  const tbody = h("tbody");
+  rows.forEach((cells) => {
+    const tr = h("tr");
+    head.forEach((label, k) => {
+      const td = h("td");
+      td.dir = "auto";
+      td.dataset.label = label.replace(/\*\*|`/g, "");
+      inlineMd(td, cells[k] || "");
+      tr.append(td);
+    });
+    tbody.append(tr);
+  });
+  table.append(thead, tbody);
+  wrap.append(table);
+  box.append(wrap);
+}
+
 function renderMarkdown(box, text) {
   box.replaceChildren();
-  let list = null, para = null;
-  for (const raw of String(text).split("\n")) {
-    const line = raw.trimEnd();
+  const lines = String(text).replace(/\r\n?/g, "\n").split("\n");
+  let para = null;
+  let stack = []; // open lists: { el, indent, tag }
+  const closeBlocks = () => { para = null; stack = []; };
+  const openList = (tag, indent, start) => {
+    const l = h(tag);
+    l.dir = "auto";
+    if (tag === "ol" && start > 1) l.start = start;
+    const parent = stack.length ? stack[stack.length - 1].el.lastElementChild : null;
+    (parent || box).append(l);
+    stack.push({ el: l, indent, tag });
+  };
+
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i].trimEnd();
     let m;
-    if (!line.trim()) { list = para = null; continue; }
+    if (!line.trim()) { closeBlocks(); i++; continue; }
+
+    // fenced code block
+    if (/^\s*```/.test(line)) {
+      closeBlocks();
+      const code = [];
+      i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i++]);
+      i++; // closing fence
+      const pre = h("pre", "md-code");
+      pre.append(h("code", "", code.join("\n")));
+      box.append(pre);
+      continue;
+    }
+
+    // table: a header row, then a |---|---| row with the same number of cells
+    if (line.includes("|") && i + 1 < lines.length && lines[i + 1].includes("|") && TABLE_SEP.test(lines[i + 1])) {
+      const head = splitRow(line);
+      if (splitRow(lines[i + 1]).length === head.length) {
+        closeBlocks();
+        i += 2;
+        const rows = [];
+        while (i < lines.length && lines[i].trim() && lines[i].includes("|")) rows.push(splitRow(lines[i++]));
+        buildTable(box, head, rows);
+        continue;
+      }
+    }
+
+    // horizontal rule
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
+      closeBlocks();
+      box.append(h("hr", "md-hr"));
+      i++;
+      continue;
+    }
+
+    // heading
     if ((m = line.match(/^\s{0,3}#{1,6}\s+(.*)$/))) {
-      list = para = null;
+      closeBlocks();
       const hd = h("h4", "md-h");
       hd.dir = "auto";
       inlineMd(hd, m[1]);
       box.append(hd);
+      i++;
       continue;
     }
-    const bullet = line.match(/^\s*[-*•]\s+(.*)$/);
-    const number = bullet ? null : line.match(/^\s*\d+[.)]\s+(.*)$/);
-    if (bullet || number) {
-      const tag = bullet ? "UL" : "OL";
-      if (!list || list.tagName !== tag) {
-        list = h(tag.toLowerCase());
-        list.dir = "auto";
-        box.append(list);
+
+    // quote
+    if (/^\s*>/.test(line)) {
+      closeBlocks();
+      const bq = h("blockquote", "md-quote");
+      bq.dir = "auto";
+      let first = true;
+      while (i < lines.length && /^\s*>/.test(lines[i])) {
+        if (!first) bq.append(document.createElement("br"));
+        inlineMd(bq, lines[i].replace(/^\s*>\s?/, "").trim());
+        first = false;
+        i++;
       }
-      para = null;
-      const li = h("li");
-      inlineMd(li, (bullet || number)[1]);
-      list.append(li);
+      box.append(bq);
       continue;
     }
-    list = null;
+
+    // bullet / numbered list item (indentation nests)
+    if ((m = line.match(/^(\s*)([-*•]|\d+[.)])\s+(.*)$/))) {
+      para = null;
+      const indent = m[1].replace(/\t/g, "    ").length;
+      const tag = /\d/.test(m[2]) ? "ol" : "ul";
+      while (stack.length && indent < stack[stack.length - 1].indent) stack.pop();
+      let top = stack[stack.length - 1];
+      if (top && indent === top.indent && top.tag !== tag) { stack.pop(); top = null; }
+      if (!top || indent > top.indent) openList(tag, indent, parseInt(m[2], 10));
+      const item = h("li");
+      inlineMd(item, m[3]);
+      stack[stack.length - 1].el.append(item);
+      i++;
+      continue;
+    }
+
+    // paragraph (single line breaks inside it are kept)
+    stack = [];
     if (!para) {
       para = h("p");
       para.dir = "auto";
@@ -648,6 +813,7 @@ function renderMarkdown(box, text) {
       para.append(document.createElement("br"));
     }
     inlineMd(para, line.trim());
+    i++;
   }
 }
 
