@@ -21,6 +21,7 @@ def _int(name: str, default: int) -> int:
 class Settings:
     openai_model: str = os.getenv("OPENAI_MODEL", "gpt-4.1-mini")
     openai_temperature: str = os.getenv("OPENAI_TEMPERATURE", "0")
+    openai_base_url: str = os.getenv("OPENAI_BASE_URL", "")
 
     # Stop rule. Enforced inside the graph, not in the prompt.
     max_steps: int = _int("MAX_STEPS", 15)        # LLM calls per run

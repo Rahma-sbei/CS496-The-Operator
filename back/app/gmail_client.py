@@ -227,3 +227,11 @@ def send_reply(email_id: str, body: str) -> dict:
         return {"to": to, "sent": False}
     service().users().messages().send(userId="me", body=message).execute()
     return {"to": to, "sent": True}
+
+def send_email(to: str, subject: str, body: str) -> str:
+    msg = EmailMessage()
+    msg["To"] = to
+    msg["Subject"] = subject
+    msg.set_content(body)
+    raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
+    return service().users().messages().send(userId="me", body={"raw": raw}).execute()["id"]

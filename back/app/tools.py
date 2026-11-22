@@ -45,6 +45,10 @@ class LabelArgs(BaseModel):
     label: Literal["Urgent", "Needs-Reply", "Newsletter", "Review"]
 
 
+class SendEmailArgs(BaseModel):
+    to: str = Field(..., pattern=r"^[\w.+\-]+@[\w\-]+(\.[\w\-]+)+$", max_length=100)
+    subject: str = Field(..., pattern=r"^[^\r\n]+$", min_length=1, max_length=150)
+    body: str = Field(..., min_length=1, max_length=3000)
 # ---------- implementations (return text the model can act on) ----------
 
 def _list_emails(scope: str = "inbox", max_results: int = 10, from_address: str | None = None) -> str:
@@ -98,6 +102,9 @@ def _send_reply(email_id: str, body: str) -> str:
         return f"Already done: an identical reply to {r['to']} was already sent. Nothing was sent."
     return f"Reply sent to {r['to']}."
 
+def _send_email(to: str, subject: str, body: str) -> str:
+    gmail_client.send_email(to, subject, body)
+    return f"Email sent to {to}. This cannot be undone."
 
 # ---------- registry ----------
 
@@ -135,6 +142,11 @@ TOOL_SPECS = [
              "WRITE. SEND a reply email to the original sender. The recipient is fixed and cannot be chosen. "
              "Use only when the user clearly asks to send. Needs human approval.",
              DraftReplyArgs, _send_reply, True),
+    ToolSpec("send_email",
+             "WRITE, IRREVERSIBLE. Send a NEW email to any address (to, subject, body). To answer an "
+             "existing email use send_reply instead. Use only when the user clearly asks to send. "
+             "Needs human approval.",
+             SendEmailArgs, _send_email, True),
 ]
 
 TOOLS_BY_NAME = {s.name: s for s in TOOL_SPECS}
@@ -181,6 +193,9 @@ def execute(name: str, args: dict) -> str:
 
 def describe_target(name: str, args: dict) -> dict:
     """Facts for the approval card, fetched by OUR code (not written by the model)."""
+    if name == "send_email":
+        return {"draft_to": args.get("to", "")}
+
     ctx: dict = {}
     email_id = args.get("email_id")
     if not email_id:
